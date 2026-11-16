@@ -11,29 +11,33 @@ export class SocketService {
     constructor(private notificationService: NotificationService) { }
 
     SocketConnetion(userId: string) {
+        if (!userId) return;
 
-        console.log("socket service", userId)
-        console.log("base url", this.baseUrl)
-        this.socket = io(this.baseUrl)
-        console.log("socket", this.socket)
+        let socketUrl = this.baseUrl;
+        if (socketUrl.endsWith('/api/')) socketUrl = socketUrl.replace('/api/', '');
+        else if (socketUrl.endsWith('/api')) socketUrl = socketUrl.replace('/api', '');
+        else if (socketUrl.endsWith('/')) socketUrl = socketUrl.slice(0, -1);
 
+        console.log("Socket connection for user:", userId, "at host:", socketUrl);
+
+        if (this.socket && this.socket.connected) {
+            this.socket.emit("INIT", { userId: String(userId) });
+            return;
+        }
+
+        this.socket = io(socketUrl);
 
         this.socket.on('connect', () => {
-            console.log('Connected to web-Socket', this.socket.id);
+            console.log('Connected to WebSocket:', this.socket.id);
+            this.socket.emit("INIT", { userId: String(userId) });
+        });
 
-            this.socket.emit("INIT", { userId })
-            this.socket.on("reply", (data) => {
-                console.log("reply", data)
-
-                this.socket.on("Notification", (data) => {
-                    console.log("Notification received:", data);
-                    if (data && data.message) {
-                        this.notificationService.show(data.message, data.from, 'info');
-                    }
-                })
-            })
-        })
-
+        this.socket.on("Notification", (data: any) => {
+            console.log("Notification received:", data);
+            if (data && data.message) {
+                this.notificationService.show(data.message, data.from, 'info');
+            }
+        });
     }
 
     getSocket(): Socket {

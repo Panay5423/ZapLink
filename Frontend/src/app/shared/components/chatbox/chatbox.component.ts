@@ -311,8 +311,15 @@ export class ChatboxComponent implements OnInit {
     this.loadActiveChats(); // Reload chats when going back to list
   }
 
-  getImageUrl(path: string) {
+  getImageUrl(path: string): string {
     if (!path) return '';
-    return `${environment.BaseAPiURL}${path}`;
+    if (path.startsWith('http')) return path;
+    let hostUrl = environment.BaseAPiURL;
+    if (hostUrl.endsWith('/api/')) hostUrl = hostUrl.replace('/api/', '');
+    else if (hostUrl.endsWith('/api')) hostUrl = hostUrl.replace('/api', '');
+    else if (hostUrl.endsWith('/')) hostUrl = hostUrl.slice(0, -1);
+
+    const cleanPath = path.startsWith('/') ? path : `/${path}`;
+    return `${hostUrl}${cleanPath}`;
   }
 }

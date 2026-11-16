@@ -4,6 +4,7 @@ import { FormsModule } from '@angular/forms';
 import { ActivatedRoute } from '@angular/router';
 import { AuthService } from '../../cors/services/auth/auth.service';
 import { SearchService } from '../../cors/services/search/search.service';
+import { SocialService } from '../../cors/services/social/social.service';
 import { environment } from '../../../environments/environment';
 
 @Component({
@@ -18,6 +19,7 @@ export class ProfileComponent implements OnInit {
   isLoading = true;
   isOwnProfile = false;
   isEditing = false;
+  targetUserId: string = '';
   
   editBio: string = '';
   selectedAvatar: File | null = null;
@@ -26,17 +28,23 @@ export class ProfileComponent implements OnInit {
   constructor(
     private route: ActivatedRoute,
     private authService: AuthService,
-    private searchService: SearchService
+    private searchService: SearchService,
+    private socialService: SocialService
   ) {}
 
   ngOnInit() {
     this.route.paramMap.subscribe(params => {
       const id = params.get('id');
-      if (id && id !== 'me') {
+      const currentUser = JSON.parse(localStorage.getItem('user') || '{}');
+      const currentUserId = currentUser.id || currentUser._id;
+
+      if (id && id !== 'me' && id !== currentUserId) {
         this.isOwnProfile = false;
+        this.targetUserId = id;
         this.loadOtherProfile(id);
       } else {
         this.isOwnProfile = true;
+        this.targetUserId = currentUserId || '';
         this.loadOwnProfile();
       }
     });
@@ -61,8 +69,7 @@ export class ProfileComponent implements OnInit {
     this.isLoading = true;
     this.searchService.GetUserprofile(id).subscribe({
       next: (res) => {
-        // searchService returns the profile details directly
-        this.profileData = res; 
+        this.profileData = res.user || res; 
         this.isLoading = false;
       },
       error: (err) => {
@@ -72,10 +79,38 @@ export class ProfileComponent implements OnInit {
     });
   }
 
+  followUser() {
+    if (!this.targetUserId) return;
+    this.socialService.follow(this.targetUserId).subscribe({
+      next: (res: any) => {
+        if (res.followStatus === 'REQUESTED') {
+          this.profileData.followStatus = 'REQUESTED';
+          this.profileData.isFollowing = false;
+        } else {
+          this.profileData.isFollowing = true;
+          this.profileData.followStatus = 'FOLLOWING';
+          this.profileData.followers = (this.profileData.followers || 0) + 1;
+        }
+      },
+      error: (err) => console.error("Error following user:", err)
+    });
+  }
+
+  unfollowUser() {
+    if (!this.targetUserId) return;
+    this.socialService.unfollow(this.targetUserId).subscribe({
+      next: () => {
+        this.profileData.isFollowing = false;
+        this.profileData.followStatus = 'FOLLOW';
+        this.profileData.followers = Math.max(0, (this.profileData.followers || 1) - 1);
+      },
+      error: (err) => console.error("Error unfollowing user:", err)
+    });
+  }
+
   toggleEdit() {
     this.isEditing = !this.isEditing;
     if (!this.isEditing) {
-      // reset selections if canceled
       this.selectedAvatar = null;
       this.selectedBanner = null;
     }
@@ -102,7 +137,7 @@ export class ProfileComponent implements OnInit {
     this.authService.updateProfile(formData).subscribe({
       next: (res) => {
         this.isEditing = false;
-        this.loadOwnProfile(); // reload to get new images
+        this.loadOwnProfile();
       },
       error: (err) => {
         console.error("Error updating profile", err);
@@ -132,7 +167,7 @@ export class ProfileComponent implements OnInit {
   }
 
   getBannerUrl(pic: string): string {
-    if (!pic) return 'https://images.unsplash.com/photo-1579546929518-9e396f3cc809?auto=format&fit=crop&q=80&w=1000'; // placeholder banner
+    if (!pic) return 'https://images.unsplash.com/photo-1579546929518-9e396f3cc809?auto=format&fit=crop&q=80&w=1000';
     if (pic.startsWith('http')) return pic;
     let hostUrl = environment.BaseAPiURL;
     if (hostUrl.endsWith('/api/')) hostUrl = hostUrl.replace('/api/', '');

@@ -1,23 +1,20 @@
 import { HttpInterceptorFn } from '@angular/common/http';
 
 export const authInterceptor: HttpInterceptorFn = (req, next) => {
-  console.log("authInterceptor");
-  console.log("req", req);
-  console.log(req.url)
-  const token = localStorage.getItem('token');
+  const token = localStorage.getItem('token') || localStorage.getItem('zaplink_token');
 
-  if (token && req.url.includes('auth') || req.url.includes('social')) {
-    console.log("token......", token);
+  const isPublicAuthRoute = req.url.includes('/auth/login') ||
+                            req.url.includes('/auth/register') ||
+                            req.url.includes('/auth/verify') ||
+                            req.url.includes('/auth/reset-password');
+
+  if (token && !isPublicAuthRoute && !req.headers.has('Authorization')) {
     const reqWithHeader = req.clone({
       setHeaders: {
         Authorization: `Bearer ${token}`
       }
-    })
+    });
     return next(reqWithHeader);
-  }
-  if (token && req.url.includes('action')) {
-
-    return next(req);
   }
 
   return next(req);

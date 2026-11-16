@@ -17,7 +17,7 @@
       
       <div class="profile-stats">
         <div class="stat">
-          <span class="stat-count">{{ profileData.posts?.length || 0 }}</span>
+          <span class="stat-count">{{ profileData.posts?.length !== undefined ? profileData.posts.length : (profileData.postsCount || 0) }}</span>
           <span class="stat-label">Posts</span>
         </div>
         <div class="stat">
@@ -32,9 +32,20 @@
     </div>
 
     <div class="profile-actions">
+      <!-- Own Profile Actions -->
       <button class="btn btn-primary" *ngIf="isOwnProfile && !isEditing" (click)="toggleEdit()">Edit Profile</button>
       <button class="btn btn-secondary" *ngIf="isOwnProfile && isEditing" (click)="toggleEdit()">Cancel Edit</button>
-      <button class="btn btn-primary" *ngIf="!isOwnProfile">Follow</button>
+
+      <!-- Other User Profile Actions -->
+      <button class="btn btn-primary" *ngIf="!isOwnProfile && !profileData.isFollowing && profileData.followStatus !== 'REQUESTED'" (click)="followUser()">
+        <i class='bx bx-user-plus'></i> Follow
+      </button>
+      <button class="btn btn-secondary" *ngIf="!isOwnProfile && profileData.followStatus === 'REQUESTED'" (click)="unfollowUser()">
+        <i class='bx bx-time'></i> Requested
+      </button>
+      <button class="btn btn-secondary" *ngIf="!isOwnProfile && profileData.isFollowing" (click)="unfollowUser()">
+        <i class='bx bx-user-check'></i> Following
+      </button>
     </div>
   </div>
 
@@ -72,7 +83,8 @@
     <ng-template #noPosts>
       <div class="empty-state">
         <i class='bx bx-camera'></i>
-        <p>No posts yet.</p>
+        <p *ngIf="profileData.IsPrivate && !profileData.isFollowing && !isOwnProfile">This account is private. Follow to view posts.</p>
+        <p *ngIf="!profileData.IsPrivate || profileData.isFollowing || isOwnProfile">No posts yet.</p>
       </div>
     </ng-template>
   </div>

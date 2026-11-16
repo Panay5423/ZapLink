@@ -2,12 +2,11 @@ import { Component } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormBuilder, FormGroup, Validators, ReactiveFormsModule } from '@angular/forms';
 import { AuthService } from '../../../cors/services/auth/auth.service';
-import { RouterLink } from "@angular/router";
-import { Router } from "@angular/router";
-
+import { RouterLink, Router } from "@angular/router";
 
 @Component({
   selector: 'app-register',
+  standalone: true,
   imports: [CommonModule, ReactiveFormsModule, RouterLink],
   templateUrl: './register.component.html',
   styleUrl: './register.component.css'
@@ -22,6 +21,7 @@ export class RegisterComponent {
   showError: boolean = false;
   errorMessage: string = '';
   isLoading: boolean = false;
+  registeredUser: any = null;
 
   toggleTheme() {
     this.isDarkMode = !this.isDarkMode;
@@ -30,21 +30,20 @@ export class RegisterComponent {
   registerForm: FormGroup;
   verifyform: FormGroup;
 
-  constructor(private fb: FormBuilder, private authService: AuthService) {
+  constructor(
+    private fb: FormBuilder, 
+    private authService: AuthService,
+    private router: Router
+  ) {
     this.registerForm = this.fb.group({
-
       firstName: ['', Validators.required],
       lastName: ['', Validators.required],
-      username: ['', [Validators.required, Validators.minLength(4)]],
+      username: ['', [Validators.required, Validators.minLength(3)]],
       email: ['', [Validators.required, Validators.email]],
-
       password: ['', [Validators.required, Validators.minLength(6)]],
       bio: [''],
       dob: ['', Validators.required],
       phone: ['', Validators.required],
-
-
-
       isPrivate: [false],
       terms: [false, Validators.requiredTrue],
       profilePic: [null]
@@ -52,7 +51,7 @@ export class RegisterComponent {
 
     this.verifyform = this.fb.group({
       verificationCode: ['', Validators.required],
-      verificationemail: [this.email || '', Validators.required]
+      verificationemail: ['', Validators.required]
     });
   }
 
@@ -105,30 +104,36 @@ export class RegisterComponent {
       formData.append('profilePicture', formValue.profilePic);
     }
 
-
     this.authService.register(formData).subscribe({
       next: (res) => {
         this.isLoading = false;
 
         if (res.success) {
+          this.registeredUser = res.user;
           this.verifyform.patchValue({ verificationemail: res.user.email });
 
-          localStorage.setItem('token', res.token);
-          this.step = 4;
+          if (res.token) {
+            localStorage.setItem('token', res.token);
+          }
+          if (res.user) {
+            localStorage.setItem('user', JSON.stringify(res.user));
+          }
 
+          // If dev verification code returned, optionally prefill or log
+          if (res.code) {
+            console.log("Dev verification code:", res.code);
+          }
+
+          this.step = 4;
         }
       },
       error: (err) => {
         this.isLoading = false;
-
         this.errorMessage = err.error?.message || 'Registration failed. Please try again.';
         this.showError = true;
-
-        setTimeout(() => {
-          this.showError = false;
-        }, 3000);
+        setTimeout(() => this.showError = false, 3000);
       }
-    })
+    });
   }
 
   verify() {
@@ -140,18 +145,28 @@ export class RegisterComponent {
         this.isLoading = false;
 
         if (res.success) {
+          if (res.token) {
+            localStorage.setItem('token', res.token);
+          }
+          if (res.user) {
+            localStorage.setItem('user', JSON.stringify(res.user));
+          } else if (this.registeredUser) {
+            localStorage.setItem('user', JSON.stringify(this.registeredUser));
+          }
           this.showVerify = true;
           this.step = 5;
-
         }
       },
       error: (err) => {
         this.isLoading = false;
-
         this.errorMessage = err.error?.message || 'Verification failed. Please try again.';
         this.showError = true;
         setTimeout(() => this.showError = false, 3000);
       }
-    })
+    });
+  }
+
+  goToDashboard() {
+    this.router.navigate(['/dashboard']);
   }
 }

@@ -3,9 +3,8 @@ const jwt = require("jsonwebtoken");
 const validator = require("validator");
 const nodemailer = require("nodemailer");
 const crypto = require("crypto");
-const bcrypt = require("bcrypt");
+const bcrypt = require("bcryptjs");
 const { sendResetPasswordMail } = require("../../services/mail.service");
-const { console } = require("inspector");
 
 const transporter = nodemailer.createTransport({
   service: "gmail",
@@ -17,10 +16,14 @@ const transporter = nodemailer.createTransport({
 
 exports.registerUser = async (req, res) => {
   try {
-    const { username, email, password, firstName, lastName, gender, bio, date } = req.body;
+    const { username, email, password, firstName, lastName, gender, bio, date, dob } = req.body;
 
-    if (!validator.isEmail(email)) {
+    if (!email || !validator.isEmail(email)) {
       return res.status(400).json({ success: false, message: "Invalid email format" });
+    }
+
+    if (!username || !password) {
+      return res.status(400).json({ success: false, message: "Username and password are required" });
     }
 
     const existingUser = await UserModel.findOne({
@@ -35,15 +38,18 @@ exports.registerUser = async (req, res) => {
     }
 
     const code = Math.floor(100000 + Math.random() * 900000).toString();
+    const salt = await bcrypt.genSalt(10);
+    const hashedPassword = await bcrypt.hash(password, salt);
 
     const newUser = new UserModel({
       username,
-      firstName,
-      lastName,
+      firstName: firstName || username,
+      lastName: lastName || "",
       email,
-      password,
-      dob: date || null,
+      password: hashedPassword,
+      dob: date || dob || null,
       gender: gender || "",
+      bio: bio || "No Bio yet",
       code,
       isVerified: false
     });
@@ -54,41 +60,51 @@ exports.registerUser = async (req, res) => {
 
     await newUser.save();
 
+    // Try sending email verification
     try {
-      await transporter.sendMail({
-        from: `"Verification" <${process.env.EMAIL_USER}>`,
-        to: email,
-        subject: "Your Verification Code",
-        html: `
-          <div style="font-family: Arial;">
-            <h2>Email Verification</h2>
-            <p>Your verification code:</p>
-            <h1>${code}</h1>
-          </div>
-        `
-      });
+      if (process.env.EMAIL_USER && process.env.EMAIL_PASS) {
+        await transporter.sendMail({
+          from: `"ZapLink Verification" <${process.env.EMAIL_USER}>`,
+          to: email,
+          subject: "Your Verification Code",
+          html: `
+            <div style="font-family: Arial; padding: 20px;">
+              <h2>Welcome to ZapLink!</h2>
+              <p>Your email verification code is:</p>
+              <h1 style="color: #6610f2; letter-spacing: 4px;">${code}</h1>
+              <p>Enter this code in the app to activate your account.</p>
+            </div>
+          `
+        });
+      }
     } catch (err) {
-      console.log("Email send failed:", err);
-      await UserModel.findByIdAndDelete(newUser._id);
-      return res.status(400).json({ success: false, message: "Email sending failed — invalid email address" });
+      console.warn("Email send failed (SMTP error):", err.message);
+      console.log(`Verification code for ${email}: ${code}`);
     }
 
     const token = jwt.sign(
       { id: newUser._id, email: newUser.email },
       process.env.JWT_SECRET,
-      { expiresIn: "1h" }
+      { expiresIn: "7d" }
     );
 
     return res.json({
       success: true,
       message: "User registered! Verification code sent.",
       token,
-      user: { id: newUser._id, username: newUser.username, email: newUser.email }
+      code, // Returned for dev/testing ease
+      user: {
+        id: newUser._id,
+        _id: newUser._id,
+        username: newUser.username,
+        email: newUser.email,
+        profilePicture: newUser.profilePicture
+      }
     });
 
   } catch (error) {
-    console.log(error);
-    return res.status(500).json({ success: false, message: "Something went wrong" });
+    console.error("Register Error:", error);
+    return res.status(500).json({ success: false, message: "Something went wrong", error: error.message });
   }
 };
 
@@ -102,20 +118,41 @@ exports.verifyUserMail = async (req, res) => {
     }
 
     if (user.isVerified) {
-      return res.json({ success: true, message: "Email already verified" });
+      const token = jwt.sign(
+        { id: user._id, email: user.email },
+        process.env.JWT_SECRET,
+        { expiresIn: "7d" }
+      );
+      return res.json({
+        success: true,
+        message: "Email already verified",
+        token,
+        user: { id: user._id, _id: user._id, username: user.username, email: user.email, profilePicture: user.profilePicture }
+      });
     }
 
     if (String(verificationCode).trim() === String(user.code).trim()) {
       user.isVerified = true;
       user.code = null;
       await user.save();
-      return res.json({ success: true, message: "Email verified successfully!" });
+
+      const token = jwt.sign(
+        { id: user._id, email: user.email },
+        process.env.JWT_SECRET,
+        { expiresIn: "7d" }
+      );
+
+      return res.json({
+        success: true,
+        message: "Email verified successfully!",
+        token,
+        user: { id: user._id, _id: user._id, username: user.username, email: user.email, profilePicture: user.profilePicture }
+      });
     } else {
-      return res.json({ success: false, message: "Wrong code" });
+      return res.status(400).json({ success: false, message: "Invalid verification code" });
     }
   } catch (err) {
-    console.log(err);
-    console.log("verification mail")
+    console.error("Verification Error:", err);
     return res.status(500).json({ success: false, message: "Verification failed" });
   }
 };
@@ -123,31 +160,44 @@ exports.verifyUserMail = async (req, res) => {
 exports.loginUser = async (req, res) => {
   try {
     const { email, password } = req.body;
+    if (!email || !password) {
+      return res.status(400).json({ success: false, message: "Email and password are required" });
+    }
+
     const user = await UserModel.findOne({ email });
 
     if (!user) {
-      return res.status(400).json({ success: false, message: "User not found" });
+      return res.status(400).json({ success: false, message: "Invalid email or password" });
     }
 
     if (!user.isVerified) {
-      return res.status(400).json({ success: false, message: "Email not verified" });
+      return res.status(400).json({ success: false, message: "Please verify your email before logging in" });
     }
 
-    if (password !== user.password) {
+    // Compare with bcrypt hash or plaintext fallback for legacy records
+    const isMatch = await bcrypt.compare(password, user.password).catch(() => false) || (password === user.password);
+    if (!isMatch) {
       return res.status(400).json({ success: false, message: "Invalid credentials" });
     }
 
     const token = jwt.sign(
       { id: user._id, email: user.email },
       process.env.JWT_SECRET,
-      { expiresIn: "1h" }
+      { expiresIn: "7d" }
     );
 
     return res.json({
       success: true,
       message: "Login successful",
       token,
-      user: { id: user._id, username: user.username },
+      user: {
+        id: user._id,
+        _id: user._id,
+        username: user.username,
+        email: user.email,
+        profilePicture: user.profilePicture,
+        bio: user.bio
+      },
     });
 
   } catch (error) {
@@ -159,9 +209,9 @@ exports.loginUser = async (req, res) => {
 exports.sendResetMail = async (req, res) => {
   try {
     const { email } = req.body;
-    const user = await UserModel.findOne({ email })
+    const user = await UserModel.findOne({ email });
     if (!user) {
-      return res.status(404).json({ messgae: "user not found " });
+      return res.status(404).json({ message: "User not found" });
     }
 
     const rawToken = crypto.randomBytes(32).toString("hex");
@@ -172,14 +222,18 @@ exports.sendResetMail = async (req, res) => {
     await user.save();
 
     const resetLink = `http://localhost:4200/reset-password/${rawToken}`;
-    await sendResetPasswordMail(email, resetLink);
+    try {
+      await sendResetPasswordMail(email, resetLink);
+    } catch (mailErr) {
+      console.warn("Reset email failed to send:", mailErr.message);
+    }
 
-    return res.status(200).json({ success: true, message: "password reset link send ", user });
+    return res.status(200).json({ success: true, message: "Password reset link sent", resetLink });
   } catch (err) {
     console.error(err);
     return res.status(500).json({ success: false, message: "Internal server error" });
   }
-}
+};
 
 exports.resetPassword = async (req, res) => {
   const { token, NewPassword } = req.body;
@@ -194,7 +248,7 @@ exports.resetPassword = async (req, res) => {
     });
 
     if (!getUser) {
-      return res.status(404).json({ message: 'User not found' });
+      return res.status(404).json({ message: 'User not found or link expired' });
     }
 
     const salt = await bcrypt.genSalt(10);

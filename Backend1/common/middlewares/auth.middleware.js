@@ -2,25 +2,29 @@ const jwt = require('jsonwebtoken');
 
 module.exports = function (req, res, next) {
   const authHeader = req.headers['authorization'];
-  console.log("Auth Header:", authHeader.token);
   if (!authHeader) {
-    console.log("Headers:", req.headers);
-    return res.status(401).json({ success: false, message: 'No token provideddddddd' });
+    return res.status(401).json({ success: false, message: 'No token provided' });
   }
 
-  const token = authHeader.split(' ')[1];
+  const token = typeof authHeader === 'string' && authHeader.startsWith('Bearer ') 
+    ? authHeader.split(' ')[1] 
+    : authHeader;
+
   if (!token) {
     return res.status(401).json({ success: false, message: 'Token missing' });
   }
 
   try {
-
     const decoded = jwt.verify(token, process.env.JWT_SECRET);
     req.user = decoded;
+    if (decoded && decoded.id && !decoded._id) {
+      req.user._id = decoded.id;
+    } else if (decoded && decoded._id && !decoded.id) {
+      req.user.id = decoded._id;
+    }
     next();
   } catch (err) {
     console.log("JWT Error:", err.name);
-
 
     if (err.name === 'TokenExpiredError') {
       return res.status(401).json({
@@ -36,11 +40,9 @@ module.exports = function (req, res, next) {
       });
     }
 
-
     return res.status(401).json({
       success: false,
       message: 'Authentication failed. Please login again.',
     });
   }
-
 };

@@ -16,7 +16,7 @@
     </div>
 
     <div class="follower-card" *ngFor="let follower of followers">
-      <div class="follower-info">
+      <div class="follower-info" (click)="viewProfile(follower._id)" style="cursor: pointer;" title="View profile">
         <img [src]="getProfileUrl(follower)" alt="Avatar" class="follower-avatar" />
         <div class="follower-details">
           <h4>{{ follower.username }}</h4>

@@ -28,7 +28,7 @@ export class FriendsComponent implements OnInit {
     this.isLoading = true;
     this.socialService.getFollowers().subscribe({
       next: (res) => {
-        this.followers = res;
+        this.followers = Array.isArray(res) ? res : [];
         this.isLoading = false;
       },
       error: (err) => {
@@ -36,6 +36,12 @@ export class FriendsComponent implements OnInit {
         this.isLoading = false;
       }
     });
+  }
+
+  viewProfile(id: string) {
+    if (id) {
+      this.router.navigate(['/dashboard/profile', id]);
+    }
   }
 
   removeFollower(id: string) {

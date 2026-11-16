@@ -1,13 +1,14 @@
 import { Component, OnInit } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { HttpClient } from '@angular/common/http';
+import { RouterLink } from '@angular/router';
 import { environment } from '../../../environments/environment';
 import { StoriesBarComponent } from '../stories/stories-bar/stories-bar.component';
 
 @Component({
   selector: 'app-home',
   standalone: true,
-  imports: [CommonModule, StoriesBarComponent],
+  imports: [CommonModule, RouterLink, StoriesBarComponent],
   templateUrl: './home.component.html',
   styleUrls: ['./home.component.css']
 })

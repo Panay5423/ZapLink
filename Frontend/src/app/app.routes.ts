@@ -12,12 +12,9 @@ export const routes: Routes = [
     {
         path: 'auth', component: AuthLayoutComponent, children: [
             { path: 'login', component: LoginComponent },
-            { path: 'register', component: RegisterComponent }
+            { path: 'register', component: RegisterComponent },
+            { path: '', redirectTo: 'login', pathMatch: 'full' }
         ]
-
-    },
-    {
-        path: 'dashboard/:id', component: MainLayoutComponent, canActivate: [authGuard],
     },
     {
         path: 'dashboard', component: MainLayoutComponent, canActivate: [authGuard],
@@ -25,21 +22,23 @@ export const routes: Routes = [
             { path: '', component: HomeComponent },
             { path: 'profile', component: ProfileComponent },
             { path: 'profile/:id', component: ProfileComponent },
+            { path: 'friends', component: FriendsComponent },
             { path: 'followers', component: FriendsComponent }
         ]
     },
     {
-        path: '', redirectTo: '/auth/login', pathMatch: 'full'
+        path: 'dashboard/:id', redirectTo: 'dashboard/profile/:id', pathMatch: 'full'
+    },
+    {
+        path: 'login', redirectTo: 'auth/login', pathMatch: 'full'
+    },
+    {
+        path: 'register', redirectTo: 'auth/register', pathMatch: 'full'
+    },
+    {
+        path: '', redirectTo: 'dashboard', pathMatch: 'full'
+    },
+    {
+        path: '**', redirectTo: 'dashboard'
     }
 ];
-// End of routes
-
-// minor code update 1
-
-// minor code update 2
-
-// minor code update 3
-
-// minor code update 4
-
-// minor code update 5

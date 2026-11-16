@@ -5,14 +5,16 @@ const { GetIo, OnlineUser } = require("../../WebSoket/socket");
 exports.sendMessage = async (req, res) => {
     try {
         const { receiverId, text } = req.body;
-        // Using both req.user and res.user in case of middleware setting variations
-        const senderId = req.user ? (req.user.id || req.user._id) : (res.user && (res.user.id || res.user._id));
+        const senderId = req.user ? (req.user.id || req.user._id) : null;
+
+        if (!senderId) {
+            return res.status(401).json({ message: "Unauthorized" });
+        }
 
         if (!receiverId || !text) {
             return res.status(400).json({ message: "Receiver ID and text are required" });
         }
 
-        // Create new message
         const newMessage = new ChatModel({
             from: senderId,
             to: receiverId,
@@ -20,38 +22,34 @@ exports.sendMessage = async (req, res) => {
         });
         await newMessage.save();
 
-        // Check if chat list exists between these two users
         let chatList = await ChatListModel.findOne({
             members: { $all: [senderId, receiverId] },
             isGroup: false
         });
 
         if (!chatList) {
-            // Create new chat list
             chatList = new ChatListModel({
                 members: [senderId, receiverId],
                 lastMessage: text,
                 lastMessageSender: senderId,
-                unreadCount: 1, // Start with 1 unread message
+                unreadCount: 1,
                 isGroup: false
             });
         } else {
-            // Update existing chat list
             chatList.lastMessage = text;
             chatList.lastMessageSender = senderId;
-            chatList.unreadCount += 1; // Increment unread count
+            chatList.unreadCount = (chatList.unreadCount || 0) + 1;
         }
         await chatList.save();
 
-        // Emit real-time message via socket.io if user is online
         try {
             const io = GetIo();
-            const receiverSocketId = OnlineUser.get(receiverId);
+            const receiverSocketId = OnlineUser.get(receiverId.toString());
             if (receiverSocketId) {
                 io.to(receiverSocketId).emit("new_message", newMessage);
             }
         } catch (socketErr) {
-            console.error("Socket emission error:", socketErr);
+            console.error("Socket emission error:", socketErr.message);
         }
 
         res.status(201).json(newMessage);
@@ -64,13 +62,17 @@ exports.sendMessage = async (req, res) => {
 exports.sendImageMessage = async (req, res) => {
     try {
         const { receiverId } = req.body;
-        const senderId = req.user ? (req.user.id || req.user._id) : (res.user && (res.user.id || res.user._id));
+        const senderId = req.user ? (req.user.id || req.user._id) : null;
+
+        if (!senderId) {
+            return res.status(401).json({ message: "Unauthorized" });
+        }
 
         if (!receiverId || !req.file) {
             return res.status(400).json({ message: "Receiver ID and image are required" });
         }
 
-        const imageUrl = `uploads/${req.file.filename}`;
+        const imageUrl = `/uploads/${req.file.filename}`;
 
         const newMessage = new ChatModel({
             from: senderId,
@@ -81,7 +83,6 @@ exports.sendImageMessage = async (req, res) => {
 
         await newMessage.save();
 
-        // Check if chatList exists, if not create one
         let chatList = await ChatListModel.findOne({
             members: { $all: [senderId, receiverId] }
         });
@@ -98,22 +99,19 @@ exports.sendImageMessage = async (req, res) => {
             chatList.lastMessage = "📷 Image";
             chatList.lastMessageTime = new Date();
             chatList.lastMessageSender = senderId;
-            chatList.unreadCount += 1;
+            chatList.unreadCount = (chatList.unreadCount || 0) + 1;
         }
 
         await chatList.save();
 
-        // Emit via socket
         try {
-            const { GetIo, OnlineUser } = require("../../WebSoket/socket");
             const io = GetIo();
-            const receiverSocketId = OnlineUser.get(receiverId);
-
+            const receiverSocketId = OnlineUser.get(receiverId.toString());
             if (receiverSocketId) {
                 io.to(receiverSocketId).emit("new_message", newMessage);
             }
         } catch (socketErr) {
-            console.error("Socket emission error:", socketErr);
+            console.error("Socket emission error:", socketErr.message);
         }
 
         res.status(201).json(newMessage);
@@ -126,11 +124,10 @@ exports.sendImageMessage = async (req, res) => {
 exports.getMessages = async (req, res) => {
     try {
         const { receiverId } = req.params;
-        const senderId = req.user ? (req.user.id || req.user._id) : (res.user && (res.user.id || res.user._id));
+        const senderId = req.user ? (req.user.id || req.user._id) : null;
 
-        if (!receiverId) {
-            return res.status(400).json({ message: "Receiver ID is required" });
-        }
+        if (!senderId) return res.status(401).json({ message: "Unauthorized" });
+        if (!receiverId) return res.status(400).json({ message: "Receiver ID is required" });
 
         const messages = await ChatModel.find({
             $or: [
@@ -148,7 +145,8 @@ exports.getMessages = async (req, res) => {
 
 exports.getChats = async (req, res) => {
     try {
-        const userId = req.user ? (req.user.id || req.user._id) : (res.user && (res.user.id || res.user._id));
+        const userId = req.user ? (req.user.id || req.user._id) : null;
+        if (!userId) return res.status(401).json({ message: "Unauthorized" });
 
         const chats = await ChatListModel.find({
             members: { $in: [userId] }
@@ -166,7 +164,9 @@ exports.getChats = async (req, res) => {
 exports.markAsRead = async (req, res) => {
     try {
         const { chatId } = req.params;
-        const userId = req.user ? (req.user.id || req.user._id) : (res.user && (res.user.id || res.user._id));
+        const userId = req.user ? (req.user.id || req.user._id) : null;
+
+        if (!userId) return res.status(401).json({ message: "Unauthorized" });
 
         const chatList = await ChatListModel.findById(chatId);
 
@@ -174,13 +174,11 @@ exports.markAsRead = async (req, res) => {
             return res.status(404).json({ message: "Chat not found" });
         }
 
-        // If the current user is NOT the last message sender, reset unread count
         if (chatList.lastMessageSender && chatList.lastMessageSender.toString() !== userId.toString()) {
             chatList.unreadCount = 0;
             await chatList.save();
         }
 
-        // Also mark all individual messages in this chat sent to current user as read
         const otherMemberId = chatList.members.find(m => m.toString() !== userId.toString());
         if (otherMemberId) {
             await ChatModel.updateMany(
@@ -188,17 +186,14 @@ exports.markAsRead = async (req, res) => {
                 { $set: { isRead: true } }
             );
 
-            // Notify the sender that their messages were read
             try {
-                const { GetIo, OnlineUser } = require("../../WebSoket/socket");
                 const io = GetIo();
                 const senderSocketId = OnlineUser.get(otherMemberId.toString());
-
                 if (senderSocketId) {
                     io.to(senderSocketId).emit("messages_read", { readerId: userId.toString() });
                 }
             } catch (socketErr) {
-                console.error("Socket emission error on read receipt:", socketErr);
+                console.error("Socket emission error on read receipt:", socketErr.message);
             }
         }
 
@@ -212,14 +207,15 @@ exports.markAsRead = async (req, res) => {
 exports.deleteMessage = async (req, res) => {
     try {
         const { messageId } = req.params;
-        const userId = req.user ? (req.user.id || req.user._id) : (res.user && (res.user.id || res.user._id));
+        const userId = req.user ? (req.user.id || req.user._id) : null;
+
+        if (!userId) return res.status(401).json({ message: "Unauthorized" });
 
         const message = await ChatModel.findById(messageId);
         if (!message) {
             return res.status(404).json({ message: "Message not found" });
         }
 
-        // Only the sender can delete their message
         if (message.from.toString() !== userId.toString()) {
             return res.status(403).json({ message: "You can only delete your own messages" });
         }
@@ -227,7 +223,6 @@ exports.deleteMessage = async (req, res) => {
         const receiverId = message.to.toString();
         await ChatModel.findByIdAndDelete(messageId);
 
-        // Emit real-time deletion via socket.io
         try {
             const io = GetIo();
             const receiverSocketId = OnlineUser.get(receiverId);
@@ -235,7 +230,7 @@ exports.deleteMessage = async (req, res) => {
                 io.to(receiverSocketId).emit("message_deleted", { messageId, receiverId });
             }
         } catch (socketErr) {
-            console.error("Socket emission error on delete:", socketErr);
+            console.error("Socket emission error on delete:", socketErr.message);
         }
 
         res.status(200).json({ message: "Message deleted successfully", messageId });

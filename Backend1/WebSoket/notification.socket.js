@@ -1,26 +1,26 @@
-
-
-const { GetIo, OnlineUser } = require('./socket')
+const { GetIo, OnlineUser } = require('./socket');
 
 function SendNotification(targetUserId, message, currentUserId) {
-    const io = GetIo();;
-    const socket = OnlineUser.get(targetUserId)
-    console.log("socket", socket)
-    if (!socket) {
-        console.log("user is offline")
-        console.log("user removing from OnlineUser", OnlineUser)
-        return;
+    try {
+        const io = GetIo();
+        const targetKey = targetUserId ? targetUserId.toString() : '';
+        const socketId = OnlineUser.get(targetKey);
+        console.log("Socket target:", targetKey, "socketId:", socketId);
+        
+        if (!socketId) {
+            console.log("User is offline:", targetKey);
+            return;
+        }
 
+        console.log("User is online, emitting notification");
+        io.to(socketId).emit("Notification", {
+            message: message,
+            from: currentUserId ? currentUserId.toString() : ''
+        });
+        console.log("Notification sent successfully");
+    } catch (err) {
+        console.error("SendNotification error:", err.message);
     }
-    console.log("user is online")
-    io.to(socket).emit(
-        "Notification", {
-        message: message,
-        from: currentUserId
-    }
-
-    )
-    console.log("notification sent")
-
 }
+
 module.exports = SendNotification;

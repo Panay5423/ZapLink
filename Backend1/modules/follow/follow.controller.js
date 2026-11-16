@@ -1,4 +1,4 @@
-const userModel = require('../user/user.model');
+const UserModel = require('../user/user.model');
 const FollowRequest = require('./follow.model');
 const NotificationModel = require('../notification/notification.model');
 const SendNotification = require('../../WebSoket/notification.socket');
@@ -6,7 +6,7 @@ const SendNotification = require('../../WebSoket/notification.socket');
 exports.followUser = async (req, res) => {
     try {
         const targetUserId = req.params.id;
-        const currentUserId = req.user.id;
+        const currentUserId = (req.user.id || req.user._id).toString();
 
         if (!targetUserId) {
             return res.status(400).json({ message: "User ID is required" });
@@ -16,23 +16,23 @@ exports.followUser = async (req, res) => {
             return res.status(400).json({ message: "You cannot follow yourself" });
         }
 
-        const targetUser = await userModel.findById(targetUserId);
-        const currentUser = await userModel.findById(currentUserId);
+        const targetUser = await UserModel.findById(targetUserId);
+        const currentUser = await UserModel.findById(currentUserId);
 
         if (!targetUser || !currentUser) {
             return res.status(404).json({ message: "User not found" });
         }
 
-        const alreadyFollowing = currentUser.following.includes(targetUserId);
+        const alreadyFollowing = currentUser.following.some(id => id.toString() === targetUserId.toString());
 
         if (alreadyFollowing) {
-            currentUser.following = currentUser.following.filter(id => id.toString() !== targetUserId);
-            targetUser.followers = targetUser.followers.filter(id => id.toString() !== currentUserId);
+            currentUser.following = currentUser.following.filter(id => id.toString() !== targetUserId.toString());
+            targetUser.followers = targetUser.followers.filter(id => id.toString() !== currentUserId.toString());
 
             await currentUser.save();
             await targetUser.save();
 
-            return res.status(200).json({ message: "Unfollowed successfully", condition: alreadyFollowing });
+            return res.status(200).json({ message: "Unfollowed successfully", isFollowing: false });
         }
 
         const pendingRequest = await FollowRequest.findOne({
@@ -43,7 +43,7 @@ exports.followUser = async (req, res) => {
 
         if (pendingRequest) {
             await FollowRequest.deleteOne({ _id: pendingRequest._id });
-            return res.status(200).json({ followStatus: "UNREQUESTED", message: "Request cancelled" });
+            return res.status(200).json({ followStatus: "UNREQUESTED", isFollowing: false, message: "Request cancelled" });
         }
 
         if (targetUser.IsPrivate === true) {
@@ -52,14 +52,23 @@ exports.followUser = async (req, res) => {
                 to: targetUser._id,
                 status: "pending",
             });
-            const TargetUserName = await userModel.findById(targetUserId).select("username");
-            SendNotification(targetUserId, "you have folllow request from " + TargetUserName.username, currentUserId);
 
-            return res.status(200).json({ followStatus: "REQUESTED" });
+            const notifMsg = `You have a follow request from ${currentUser.username}`;
+            const notification = new NotificationModel({
+                recipient: targetUser._id,
+                sender: currentUser._id,
+                type: 'FOLLOW',
+                message: notifMsg
+            });
+            await notification.save();
+
+            SendNotification(targetUserId, notifMsg, currentUserId);
+
+            return res.status(200).json({ followStatus: "REQUESTED", isFollowing: false, message: "Follow request sent" });
         }
 
-        currentUser.following.push(targetUserId);
-        targetUser.followers.push(currentUserId);
+        currentUser.following.push(targetUser._id);
+        targetUser.followers.push(currentUser._id);
 
         await currentUser.save();
         await targetUser.save();
@@ -68,31 +77,31 @@ exports.followUser = async (req, res) => {
         const notifMsg = `${currentUser.username} started following you.`;
         const notification = new NotificationModel({
             recipient: targetUser._id,
-            sender: currentUserId,
+            sender: currentUser._id,
             type: 'FOLLOW',
             message: notifMsg
         });
         await notification.save();
         SendNotification(targetUserId, notifMsg, currentUserId);
 
-        return res.status(200).json({ message: "Followed successfully" });
+        return res.status(200).json({ message: "Followed successfully", isFollowing: true, followStatus: "FOLLOWING" });
 
     } catch (error) {
         console.error("Follow Error:", error);
-        res.status(500).json({ message: "Internal server error" });
+        res.status(500).json({ message: "Internal server error", error: error.message });
     }
 };
 
 exports.unfollowUser = async (req, res) => {
     try {
         const targetUserId = req.params.id;
-        const currentUserId = req.user.id;
+        const currentUserId = (req.user.id || req.user._id).toString();
 
         if (!targetUserId) return res.status(400).json({ message: "User ID is required" });
         if (targetUserId === currentUserId) return res.status(400).json({ message: "You cannot unfollow yourself" });
 
-        const targetUser = await userModel.findById(targetUserId);
-        const currentUser = await userModel.findById(currentUserId);
+        const targetUser = await UserModel.findById(targetUserId);
+        const currentUser = await UserModel.findById(currentUserId);
 
         if (!targetUser || !currentUser) return res.status(404).json({ message: "User not found" });
 
@@ -109,11 +118,11 @@ exports.unfollowUser = async (req, res) => {
             actionTaken = true;
         }
 
-        const alreadyFollowing = currentUser.following.includes(targetUserId);
+        const alreadyFollowing = currentUser.following.some(id => id.toString() === targetUserId.toString());
 
         if (alreadyFollowing) {
-            currentUser.following = currentUser.following.filter(id => id.toString() !== targetUserId);
-            targetUser.followers = targetUser.followers.filter(id => id.toString() !== currentUserId);
+            currentUser.following = currentUser.following.filter(id => id.toString() !== targetUserId.toString());
+            targetUser.followers = targetUser.followers.filter(id => id.toString() !== currentUserId.toString());
 
             await currentUser.save();
             await targetUser.save();
@@ -122,7 +131,8 @@ exports.unfollowUser = async (req, res) => {
 
         return res.status(200).json({
             message: actionTaken ? "Unfollowed/Cancelled successfully" : "Not following this user",
-            condition: alreadyFollowing
+            isFollowing: false,
+            followStatus: "FOLLOW"
         });
 
     } catch (error) {
@@ -134,7 +144,7 @@ exports.unfollowUser = async (req, res) => {
 exports.acceptFollowRequest = async (req, res) => {
     try {
         const requestId = req.params.requestId;
-        const currentUserId = req.user.id;
+        const currentUserId = (req.user.id || req.user._id).toString();
 
         const request = await FollowRequest.findById(requestId);
 
@@ -142,13 +152,17 @@ exports.acceptFollowRequest = async (req, res) => {
         if (request.to.toString() !== currentUserId) return res.status(403).json({ message: "Unauthorized to accept this request" });
         if (request.status !== "pending") return res.status(400).json({ message: "Request is no longer pending" });
 
-        const targetUser = await userModel.findById(request.to);
-        const requesterUser = await userModel.findById(request.from);
+        const targetUser = await UserModel.findById(request.to);
+        const requesterUser = await UserModel.findById(request.from);
 
         if (!targetUser || !requesterUser) return res.status(404).json({ message: "User not found" });
 
-        if (!targetUser.followers.includes(request.from)) targetUser.followers.push(request.from);
-        if (!requesterUser.following.includes(request.to)) requesterUser.following.push(request.to);
+        if (!targetUser.followers.some(id => id.toString() === request.from.toString())) {
+            targetUser.followers.push(request.from);
+        }
+        if (!requesterUser.following.some(id => id.toString() === request.to.toString())) {
+            requesterUser.following.push(request.to);
+        }
 
         await targetUser.save();
         await requesterUser.save();
@@ -164,7 +178,7 @@ exports.acceptFollowRequest = async (req, res) => {
             message: notifMsg
         });
         await notification.save();
-        SendNotification(request.from, notifMsg, request.to);
+        SendNotification(request.from.toString(), notifMsg, request.to.toString());
 
         return res.status(200).json({ message: "Request accepted successfully" });
     } catch (error) {
@@ -176,7 +190,7 @@ exports.acceptFollowRequest = async (req, res) => {
 exports.rejectFollowRequest = async (req, res) => {
     try {
         const requestId = req.params.requestId;
-        const currentUserId = req.user.id;
+        const currentUserId = (req.user.id || req.user._id).toString();
 
         const request = await FollowRequest.findById(requestId);
 
@@ -194,17 +208,16 @@ exports.rejectFollowRequest = async (req, res) => {
 
 exports.getFollowers = async (req, res) => {
     try {
-        const currentUserId = req.user.id;
-        const currentUser = await userModel.findById(currentUserId)
+        const currentUserId = (req.user.id || req.user._id).toString();
+        const currentUser = await UserModel.findById(currentUserId)
             .populate('followers', 'username profilePicture firstName lastName email')
             .populate('following', 'username profilePicture firstName lastName email');
 
         if (!currentUser) return res.status(404).json({ message: "User not found" });
 
-        // Let's just return followers, but also attached if the current user is following them back
-        const followersWithMutualStatus = currentUser.followers.map(follower => {
-            const followerObj = follower.toObject();
-            followerObj.isFollowingBack = currentUser.following.some(f => f._id.toString() === follower._id.toString());
+        const followersWithMutualStatus = (currentUser.followers || []).map(follower => {
+            const followerObj = follower.toObject ? follower.toObject() : follower;
+            followerObj.isFollowingBack = (currentUser.following || []).some(f => f._id.toString() === follower._id.toString());
             return followerObj;
         });
 
@@ -218,19 +231,17 @@ exports.getFollowers = async (req, res) => {
 exports.removeFollower = async (req, res) => {
     try {
         const targetUserId = req.params.id;
-        const currentUserId = req.user.id;
+        const currentUserId = (req.user.id || req.user._id).toString();
 
         if (!targetUserId) return res.status(400).json({ message: "User ID is required" });
 
-        const currentUser = await userModel.findById(currentUserId);
-        const targetUser = await userModel.findById(targetUserId);
+        const currentUser = await UserModel.findById(currentUserId);
+        const targetUser = await UserModel.findById(targetUserId);
 
         if (!targetUser || !currentUser) return res.status(404).json({ message: "User not found" });
 
-        // Remove targetUser from currentUser's followers
-        currentUser.followers = currentUser.followers.filter(id => id.toString() !== targetUserId);
-        // Remove currentUser from targetUser's following
-        targetUser.following = targetUser.following.filter(id => id.toString() !== currentUserId);
+        currentUser.followers = currentUser.followers.filter(id => id.toString() !== targetUserId.toString());
+        targetUser.following = targetUser.following.filter(id => id.toString() !== currentUserId.toString());
 
         await currentUser.save();
         await targetUser.save();
@@ -245,24 +256,22 @@ exports.removeFollower = async (req, res) => {
 exports.blockUser = async (req, res) => {
     try {
         const targetUserId = req.params.id;
-        const currentUserId = req.user.id;
+        const currentUserId = (req.user.id || req.user._id).toString();
 
         if (!targetUserId) return res.status(400).json({ message: "User ID is required" });
         if (targetUserId === currentUserId) return res.status(400).json({ message: "You cannot block yourself" });
 
-        const currentUser = await userModel.findById(currentUserId);
-        const targetUser = await userModel.findById(targetUserId);
+        const currentUser = await UserModel.findById(currentUserId);
+        const targetUser = await UserModel.findById(targetUserId);
 
         if (!targetUser || !currentUser) return res.status(404).json({ message: "User not found" });
 
-        // Remove from each other's follower/following lists
-        currentUser.followers = currentUser.followers.filter(id => id.toString() !== targetUserId);
-        currentUser.following = currentUser.following.filter(id => id.toString() !== targetUserId);
+        currentUser.followers = currentUser.followers.filter(id => id.toString() !== targetUserId.toString());
+        currentUser.following = currentUser.following.filter(id => id.toString() !== targetUserId.toString());
         
-        targetUser.followers = targetUser.followers.filter(id => id.toString() !== currentUserId);
-        targetUser.following = targetUser.following.filter(id => id.toString() !== currentUserId);
+        targetUser.followers = targetUser.followers.filter(id => id.toString() !== currentUserId.toString());
+        targetUser.following = targetUser.following.filter(id => id.toString() !== currentUserId.toString());
 
-        // Delete any pending follow requests between them
         await FollowRequest.deleteMany({
             $or: [
                 { from: currentUserId, to: targetUserId },
@@ -270,9 +279,8 @@ exports.blockUser = async (req, res) => {
             ]
         });
 
-        // Add to blocked array
-        if (!currentUser.blockedUsers.includes(targetUserId)) {
-            currentUser.blockedUsers.push(targetUserId);
+        if (!currentUser.blockedUsers.some(id => id.toString() === targetUserId.toString())) {
+            currentUser.blockedUsers.push(targetUser._id);
         }
 
         await currentUser.save();

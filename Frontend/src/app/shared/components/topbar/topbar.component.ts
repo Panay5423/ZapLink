@@ -160,8 +160,8 @@ export class TopbarComponent implements OnInit {
     console.log("Selected user:", user);
     this.query.setValue('');
     this.isSearchDropdownOpen = false;
-    this.router.navigate(['/dashboard', user._id]).then(() => {
-      console.log("neviucation done");
+    this.router.navigate(['/dashboard/profile', user._id]).then(() => {
+      console.log("Navigation to profile done");
     });
   }
 

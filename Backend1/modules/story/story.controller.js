@@ -4,10 +4,12 @@ const UserModel = require('../user/user.model');
 exports.addStory = async (req, res) => {
     try {
         if (!req.file) {
-            return res.status(400).json({ message: "Image not found" });
+            return res.status(400).json({ message: "Image is required for story" });
         }
 
-        const userId = req.user.id;
+        const userId = req.user ? (req.user.id || req.user._id) : null;
+        if (!userId) return res.status(401).json({ message: "Unauthorized" });
+
         const newStory = new StoryModel({
             user: userId,
             mediaPath: `/uploads/${req.file.filename}`
@@ -23,16 +25,14 @@ exports.addStory = async (req, res) => {
 
 exports.getStoriesFeed = async (req, res) => {
     try {
-        const userId = req.user.id;
-        const currentUser = await UserModel.findById(userId);
+        const userId = req.user ? (req.user.id || req.user._id) : null;
+        if (!userId) return res.status(401).json({ message: "Unauthorized" });
 
+        const currentUser = await UserModel.findById(userId);
         if (!currentUser) return res.status(404).json({ message: "User not found" });
 
-        // Get stories from users they follow + their own stories
-        const targetUsers = [...currentUser.following, userId];
+        const targetUsers = [...(currentUser.following || []), currentUser._id];
 
-        // Fetch all active stories for these users (Mongoose TTL handles expiry automatically, but just in case, we could filter by date. TTL is enough though)
-        // We will fetch all stories for targetUsers, sort by date ascending so oldest is shown first in the story viewer
         const stories = await StoryModel.find({ user: { $in: targetUsers } })
             .populate('user', 'username profilePicture firstName lastName')
             .sort({ createdAt: 1 });
@@ -40,6 +40,7 @@ exports.getStoriesFeed = async (req, res) => {
         // Group stories by user
         const groupedStories = {};
         stories.forEach(story => {
+            if (!story.user) return;
             const uId = story.user._id.toString();
             if (!groupedStories[uId]) {
                 groupedStories[uId] = {
@@ -54,13 +55,13 @@ exports.getStoriesFeed = async (req, res) => {
             });
         });
 
-        // Convert the grouped object back to an array
         const result = Object.values(groupedStories);
 
-        // Optional: Sort so current user's stories are first, then others
+        // Current user stories first
+        const myUidStr = userId.toString();
         result.sort((a, b) => {
-            if (a.user._id.toString() === userId) return -1;
-            if (b.user._id.toString() === userId) return 1;
+            if (a.user._id.toString() === myUidStr) return -1;
+            if (b.user._id.toString() === myUidStr) return 1;
             return 0;
         });
 

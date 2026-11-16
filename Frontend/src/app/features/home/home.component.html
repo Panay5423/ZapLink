@@ -22,7 +22,7 @@
       
       <!-- Post Header -->
       <div class="post-header">
-        <div class="post-author-info">
+        <div class="post-author-info" [routerLink]="['/dashboard/profile', post.Posted_by?._id]" style="cursor: pointer;" title="View Profile">
           <img [src]="getProfileUrl(post.Posted_by)" alt="author profile" class="author-avatar" />
           <div class="author-meta">
             <h4>{{ post.Posted_by?.username || 'Unknown User' }}</h4>

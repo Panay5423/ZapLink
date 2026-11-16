@@ -3,11 +3,12 @@ const mongoose = require("mongoose");
 const PostDataSchema = new mongoose.Schema({
     PostImage: {
         type: String,
-        unique: true,
+        default: ""
     },
     Posted_by: {
         type: mongoose.Schema.Types.ObjectId,
-        ref: 'User'
+        ref: 'User',
+        required: true
     },
     Date: {
         type: Date,
@@ -16,7 +17,7 @@ const PostDataSchema = new mongoose.Schema({
     },
     Caption: {
         type: String,
-        required: true
+        default: ""
     },
     IsDeleted: {
         type: Boolean,
@@ -24,9 +25,9 @@ const PostDataSchema = new mongoose.Schema({
         default: false
     },
     song: {
-        title: { type: String },
-        artist: { type: String },
-        url: { type: String },
+        title: { type: String, default: "" },
+        artist: { type: String, default: "" },
+        url: { type: String, default: "" },
     },
 });
 

@@ -23,33 +23,27 @@
             </a>
         </li>
         <li>
-            <a routerLink="/dashboard" class="active">
+            <a routerLink="/dashboard" routerLinkActive="active" [routerLinkActiveOptions]="{exact: true}">
                 <i class='bx bxs-home-alt-2'></i>
                 <span class="link-text">Home</span>
             </a>
         </li>
         <li>
-            <a routerLink="/dashboard/friends">
+            <a routerLink="/dashboard/friends" routerLinkActive="active">
                 <i class='bx bxs-user-account'></i>
                 <span class="link-text">Friends</span>
             </a>
         </li>
         <li>
-            <a routerLink="/dashboard/community">
-                <i class='bx bx-group'></i>
-                <span class="link-text">Community</span>
+            <a routerLink="/dashboard/profile" routerLinkActive="active">
+                <i class='bx bxs-user-circle'></i>
+                <span class="link-text">Profile</span>
             </a>
         </li>
         <li>
             <a href="javascript:void(0)" (click)="onOpenChat()">
                 <i class='bx bx-chat'></i>
                 <span class="link-text">Chats</span>
-            </a>
-        </li>
-        <li>
-            <a routerLink="/dashboard/settings">
-                <i class='bx bx-cog'></i>
-                <span class="link-text">Settings</span>
             </a>
         </li>
     </ul>
@@ -59,9 +53,9 @@
             <i class='bx' [ngClass]="isLoggingOut ? 'bx-loader-alt bx-spin' : 'bx-log-out'"></i>
             <span class="link-text">{{ isLoggingOut ? 'Logging out...' : 'Logout' }}</span>
         </button>
-        <div class="profile">
+        <div class="profile" routerLink="/dashboard/profile" style="cursor: pointer;" title="View Profile">
             <img [src]="getProfileUrl(user)" alt="Profile">
-            <span class="link-text">{{username}}</span>
+            <span class="link-text">{{username || 'Profile'}}</span>
         </div>
     </div>
 </div>

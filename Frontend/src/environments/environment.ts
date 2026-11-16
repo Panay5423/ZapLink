@@ -1,4 +1,5 @@
 export const environment = {
+    production: false,
     type: "baseURL",
-    BaseAPiURL: 'https://legs-authors-celebration-dale.trycloudflare.com/api/'
-}
+    BaseAPiURL: 'http://localhost:3000/api/'
+};
